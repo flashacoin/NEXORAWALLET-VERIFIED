@@ -2,12 +2,12 @@ name: NEXORA V2 Edge Function Checks
 
 on:
   push:
-    branches: [nexora-v2, nexora-v2-deposit-dev]
+    branches: [nexora-v2, nexora-v2-deposit-dev, nexora-v2-shared-web-telegram-manual]
     paths:
       - "v2/**"
       - ".github/workflows/nexora-v2-check.yml"
   pull_request:
-    branches: [nexora-v2]
+    branches: [nexora-v2, nexora-v2-deposit-dev]
     paths:
       - "v2/**"
       - ".github/workflows/nexora-v2-check.yml"
@@ -51,6 +51,45 @@ jobs:
               parse_sql(path.read_text())
               print(f"SQL syntax OK: {path}")
           PY
+      - name: Verify manual deposit schema and browser entry flow
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          migrations = sorted(Path("v2/supabase/migrations").glob("*.sql"))
+          versions = [p.name.split("_", 1)[0] for p in migrations]
+          if len(versions) != len(set(versions)):
+              raise SystemExit("Duplicate migration version detected")
+          review = Path("v2/supabase/migrations/021_manual_deposit_review.sql").read_text().lower()
+          required = [
+              "from public.nx_deposit_addresses",
+              "deposit_address into v_address",
+              "'credited'",
+              "nx_admin_review_manual_deposit",
+              "manual-deposit-credit:",
+          ]
+          for item in required:
+              if item not in review:
+                  raise SystemExit(f"Missing manual deposit safeguard: {item}")
+          storage = Path("v2/supabase/migrations/022_private_deposit_proof_storage.sql").read_text().lower()
+          for item in ["public=false", "file_size_limit=5242880", "for insert to authenticated", "auth.uid()"]:
+              if item not in storage:
+                  raise SystemExit(f"Missing private proof storage safeguard: {item}")
+          page = Path("v2/index.html").read_text()
+          for item in ['id="depositProof"', 'storage.from("deposit-proofs")', 'nexora-deposit-submit', "tg.ready()", "tg.expand()"]:
+              if item not in page:
+                  raise SystemExit(f"Missing shared web/Mini App flow: {item}")
+          print("Manual deposit, private proof storage, migration ordering, and Mini App assertions OK")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          page = Path("v2/index.html").read_text()
+          scripts = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+          if not scripts:
+              raise SystemExit("No inline application script found")
+          Path("/tmp/nexora-v2-inline.js").write_text("\n".join(scripts))
+          PY
+          node --check /tmp/nexora-v2-inline.js
       - name: Verify security hardening migration
         run: |
           python3 - <<'PY'
