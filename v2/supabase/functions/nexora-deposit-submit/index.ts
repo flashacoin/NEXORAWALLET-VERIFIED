@@ -17,7 +17,7 @@ Deno.serve(async(req)=>{
  if(!Number.isFinite(amount)||amount<=0||amount!==Math.round(amount*1e6)/1e6) return json({error:"Amount must be positive with up to 6 USDT decimals"},400);
  if(network!=="TRON-TRC20") return json({error:"Unsupported network"},400);
  if(hash.length<6||hash.length>200) return json({error:"Enter a valid transaction reference"},400);
- if(!/^deposit-proofs\/[0-9a-f-]{36}\\/[A-Za-z0-9_.-]+$/.test(proofPath)) return json({error:"Upload your payment screenshot before submitting"},400);
+ if(!/^deposit-proofs\/[0-9a-f-]{36}\/[A-Za-z0-9_.-]+$/.test(proofPath)) return json({error:"Upload your payment screenshot before submitting"},400);
  if(!/^[A-Fa-f0-9]{64}$/.test(hash)) return json({error:"Enter the 64-character transaction hash"},400);
  const objectPath=proofPath.slice("deposit-proofs/".length);
  if(!objectPath.startsWith(user.id+"/")) return json({error:"Screenshot does not belong to your account"},403);
