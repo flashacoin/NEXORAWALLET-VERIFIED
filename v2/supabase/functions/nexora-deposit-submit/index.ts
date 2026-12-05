@@ -18,6 +18,11 @@ Deno.serve(async(req)=>{
  if(network!=="TRON-TRC20") return json({error:"Unsupported network"},400);
  if(hash.length<6||hash.length>200) return json({error:"Enter a valid transaction reference"},400);
  if(!/^deposit-proofs\/[0-9a-f-]{36}\/[A-Za-z0-9_.-]+$/.test(proofPath)) return json({error:"Upload your payment screenshot before submitting"},400);
+ if(!/^[A-Fa-f0-9]{64}$/.test(hash)) return json({error:"Enter the 64-character transaction hash"},400);
+ const objectPath=proofPath.slice("deposit-proofs/".length);
+ if(!objectPath.startsWith(user.id+"/")) return json({error:"Screenshot does not belong to your account"},403);
+ const proofCheck=await fetch(url+"/storage/v1/object/deposit-proofs/"+objectPath,{method:"HEAD",headers:{apikey:service,Authorization:"Bearer "+service},signal:AbortSignal.timeout(10000)}).catch(()=>null);
+ if(!proofCheck||!proofCheck.ok) return json({error:"Uploaded screenshot could not be verified. Please upload it again."},400);
  const headers={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
  let response:Response;
  try{response=await fetch(url+"/rest/v1/rpc/nx_submit_deposit",{method:"POST",headers,body:JSON.stringify({p_user_id:user.id,p_amount:amount,p_network_code:network,p_tx_hash:hash,p_proof_path:proofPath}),signal:AbortSignal.timeout(15000)})}catch{return json({error:"Deposit service unavailable or timed out. Check submission status before retrying."},503)}

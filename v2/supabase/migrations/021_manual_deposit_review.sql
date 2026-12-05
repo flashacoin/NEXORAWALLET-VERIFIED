@@ -1,9 +1,19 @@
 -- NEXORA V2: manual deposits, user proof reference and admin-only settlement.
+-- Version 021 follows the 020 admin-assigned deposit-address table migration.
+-- No provider or blockchain API is called; approval is a human admin decision.
+
 alter table public.nx_deposit_submissions
   add column if not exists assigned_deposit_address text,
   add column if not exists proof_path text,
   add column if not exists reviewed_by uuid references auth.users(id),
   add column if not exists reviewed_at timestamptz;
+
+-- Manual review ends in credited/rejected; the original queue did not include credited.
+alter table public.nx_deposit_submissions
+  drop constraint if exists nx_deposit_submissions_status_check;
+alter table public.nx_deposit_submissions
+  add constraint nx_deposit_submissions_status_check
+  check (status in ('submitted','review','verified','credited','rejected'));
 
 create or replace function public.nx_submit_deposit(
   p_user_id uuid,p_amount numeric,p_network_code text,p_tx_hash text,p_proof_path text
@@ -15,15 +25,15 @@ begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'not authorized'; end if;
   if p_user_id is null or p_amount is null or p_amount <= 0 or p_amount <> round(p_amount,6) then raise exception 'invalid amount'; end if;
   if p_network_code <> 'TRON-TRC20' then raise exception 'unsupported network'; end if;
-  if p_tx_hash is null or length(trim(p_tx_hash)) < 6 or length(trim(p_tx_hash)) > 200 then raise exception 'invalid transaction reference'; end if;
+  if p_tx_hash is null or p_tx_hash !~ '^[A-Fa-f0-9]{64}$' then raise exception 'invalid transaction hash'; end if;
   if p_proof_path is null or length(p_proof_path)>500 or p_proof_path !~ ('^deposit-proofs/'||p_user_id::text||'/[A-Za-z0-9_.-]+$') then
     raise exception 'payment screenshot proof is required';
   end if;
-  select address into v_address from public.nx_wallet_addresses
-    where user_id=p_user_id and asset_code='USDT' and network_code=p_network_code and active=true;
+  select deposit_address into v_address from public.nx_deposit_addresses
+    where user_id=p_user_id and asset_code='USDT' and network_code=p_network_code and is_active=true;
   if v_address is null then raise exception 'deposit address has not been assigned; contact support'; end if;
   insert into public.nx_deposit_submissions(user_id,asset_code,network_code,amount,tx_hash,status,assigned_deposit_address,proof_path)
-    values(p_user_id,'USDT',p_network_code,p_amount,trim(p_tx_hash),'submitted',v_address,p_proof_path)
+    values(p_user_id,'USDT',p_network_code,p_amount,lower(p_tx_hash),'submitted',v_address,p_proof_path)
     returning id into v_id;
   return v_id;
 end $$;

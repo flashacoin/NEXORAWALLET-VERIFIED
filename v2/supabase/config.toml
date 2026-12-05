@@ -29,3 +29,6 @@ verify_jwt = true
 
 [functions.nexora-deposit-verify-preview]
 verify_jwt = true
+
+[functions.nexora-telegram-link]
+verify_jwt = true

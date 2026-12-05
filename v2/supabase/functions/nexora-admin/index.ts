@@ -57,6 +57,31 @@ Deno.serve(async (req) => {
   };
 
   try {
+    if (action === "deposit_proof_signed_url") {
+      const submissionId = typeof body.submission_id === "string" ? body.submission_id.trim() : "";
+      if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return json({ error: "Invalid deposit submission ID" }, 400);
+      const matches = await query("nx_deposit_submissions", "select=id,user_id,proof_path&id=eq." + encodeURIComponent(submissionId) + "&limit=1");
+      const submission = matches[0];
+      if (!submission || typeof submission.proof_path !== "string") return json({ error: "No screenshot is attached to this submission" }, 404);
+      const proofPath = submission.proof_path;
+      if (!/^deposit-proofs\/[0-9a-f-]{36}\/[A-Za-z0-9_.-]+$/i.test(proofPath) ||
+          !proofPath.startsWith("deposit-proofs/" + submission.user_id + "/")) {
+        return json({ error: "Stored screenshot path is invalid" }, 409);
+      }
+      const objectPath = proofPath.slice("deposit-proofs/".length);
+      const signed = await fetch(url + "/storage/v1/object/sign/deposit-proofs/" +
+        objectPath.split("/").map(encodeURIComponent).join("/") , {
+          method: "POST", headers, body: JSON.stringify({ expiresIn: 300 }),
+          signal: AbortSignal.timeout(12000),
+        });
+      const signedData = await signed.json().catch(() => null);
+      if (!signed.ok) return json({ error: "Could not open private screenshot" }, 503);
+      const signedPath = signedData?.signedURL ?? signedData?.signedUrl;
+      if (typeof signedPath !== "string" || !signedPath.startsWith("/object/sign/deposit-proofs/")) {
+        return json({ error: "Storage returned an invalid signed URL" }, 502);
+      }
+      return json({ signed_url: url + "/storage/v1" + signedPath, expires_in: 300 });
+    }
     if (action === "deposit_manual_review") {
       const submissionId = typeof body.submission_id === "string" ? body.submission_id.trim() : "";
       const decision = typeof body.decision === "string" ? body.decision.trim() : "";

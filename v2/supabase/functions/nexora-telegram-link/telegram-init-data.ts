@@ -52,6 +52,11 @@ export async function verifyTelegramInitData(
 ): Promise<TelegramWebAppUser> {
   if (!raw || raw.length > 8192 || !botToken) throw new Error("invalid_telegram_init_data");
   const params = new URLSearchParams(raw);
+  const seenKeys = new Set<string>();
+  for (const [key] of params.entries()) {
+    if (seenKeys.has(key)) throw new Error("duplicate_telegram_init_data_field");
+    seenKeys.add(key);
+  }
   const receivedHash = (params.get("hash") ?? "").toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(receivedHash)) throw new Error("invalid_telegram_signature");
   params.delete("hash");
@@ -62,7 +67,7 @@ export async function verifyTelegramInitData(
   }
 
   const dataCheckString = Array.from(params.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => key + "=" + value)
     .join("\n");
   const secretKey = await hmac(encoder.encode(botToken), "WebAppData");

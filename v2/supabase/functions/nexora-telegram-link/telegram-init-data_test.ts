@@ -16,7 +16,7 @@ async function fixture(botToken: string, authDate: number): Promise<string> {
   params.set("auth_date", String(authDate));
   params.set("query_id", "AAE-test-query");
   params.set("user", JSON.stringify({ id: 123456789, first_name: "Nexora", username: "nexora_test" }));
-  const dataCheck = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b))
+  const dataCheck = Array.from(params.entries()).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([k, v]) => k + "=" + v).join("\n");
   // Telegram's documented derivation: HMAC_SHA256(key=bot_token, message="WebAppData").
   const secretKey = await sign(encoder.encode(botToken), "WebAppData");
@@ -48,4 +48,14 @@ Deno.test("rejects expired Telegram initData", async () => {
 Deno.test("rejects malformed or oversized Telegram initData", async () => {
   await assertRejects(() => verifyTelegramInitData("hash=bad", "token", 1_800_000_000));
   await assertRejects(() => verifyTelegramInitData("x".repeat(8193), "token", 1_800_000_000));
+});
+
+Deno.test("rejects duplicated Telegram initData fields", async () => {
+  const now = 1_800_000_000;
+  const raw = await fixture("123456:TEST_BOT_TOKEN", now - 30);
+  await assertRejects(
+    () => verifyTelegramInitData(raw + "&auth_date=" + (now - 30), "123456:TEST_BOT_TOKEN", now),
+    Error,
+    "duplicate_telegram_init_data_field",
+  );
 });
